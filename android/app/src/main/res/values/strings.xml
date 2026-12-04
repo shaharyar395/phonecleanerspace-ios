@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_desc">Optional Sleep Mode helper. AVG Cleaner does not force-stop apps by itself. You confirm each stop in system settings.</string>
+</resources>
