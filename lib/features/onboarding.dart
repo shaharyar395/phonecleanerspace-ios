@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/ads.dart';
+import '../core/analytics.dart';
 import '../core/controller.dart';
 import '../core/format.dart';
 import '../core/platform.dart';
@@ -30,7 +31,11 @@ class _SplashPageState extends State<SplashPage> {
   @override
   void initState() {
     super.initState();
-    Future<void>.delayed(const Duration(milliseconds: 900), () {
+    Future<void>(() async {
+      await Future.wait([
+        Future<void>.delayed(const Duration(milliseconds: 900)),
+        AdService.instance.showColdStartAppOpen(),
+      ]);
       if (!mounted) return;
       final app = context.read<AppController>();
       if (!app.onboarded) {
@@ -197,6 +202,7 @@ class IntroPage extends StatefulWidget {
 class _IntroPageState extends State<IntroPage> {
   final _controller = PageController();
   int _index = 0;
+  bool _fromButton = false;
 
   static const _pages = [
     (Icons.cleaning_services, 'Clear junk', 'Find caches, thumbnails, and leftover files you can remove.'),
@@ -230,7 +236,11 @@ class _IntroPageState extends State<IntroPage> {
               child: PageView.builder(
                 controller: _controller,
                 itemCount: _pages.length,
-                onPageChanged: (value) => setState(() => _index = value),
+                onPageChanged: (value) {
+                  if (!_fromButton && value != _index) AppAnalytics.instance.noteSwipe();
+                  _fromButton = false;
+                  setState(() => _index = value);
+                },
                 itemBuilder: (context, index) {
                   final page = _pages[index];
                   return Padding(
@@ -257,6 +267,7 @@ class _IntroPageState extends State<IntroPage> {
                   if (last) {
                     context.go('/premium_gate');
                   } else {
+                    _fromButton = true;
                     _controller.nextPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
                   }
                 },
@@ -390,6 +401,10 @@ class _PermissionsPageState extends State<PermissionsPage> {
     setState(() => _busy = true);
     final bridge = PlatformBridge.instance;
     if (Platform.isIOS) {
+      AppAnalytics.instance.permission(type: 'storage_media', status: 'prompt_shown', feature: 'quick_clean', trigger: 'auto_on_launch');
+      await AppAnalytics.instance.notificationPermission('requested');
+      AppAnalytics.instance.permission(type: 'notifications', status: 'prompt_shown', feature: 'quick_clean', trigger: 'auto_on_launch');
+      AdService.instance.suppressNextAppOpen();
       await bridge.requestPermissions(const ['photos', 'notifications']);
     } else if (Platform.isAndroid) {
       await bridge.requestPermissions(const ['media', 'notifications']);
@@ -397,6 +412,23 @@ class _PermissionsPageState extends State<PermissionsPage> {
     if (!mounted) return;
     await context.read<AppController>().refreshAll();
     if (!mounted) return;
+    final updated = context.read<AppController>();
+    if (Platform.isIOS) {
+      AppAnalytics.instance.permission(
+        type: 'storage_media',
+        status: updated.permission['photos'] == true ? 'granted' : 'denied',
+        feature: 'quick_clean',
+        trigger: 'auto_on_launch',
+      );
+      await AppAnalytics.instance.notificationPermission(updated.permission['notifications'] == true ? 'granted' : 'denied');
+      if (!mounted) return;
+      AppAnalytics.instance.permission(
+        type: 'notifications',
+        status: updated.permission['notifications'] == true ? 'granted' : 'denied',
+        feature: 'quick_clean',
+        trigger: 'auto_on_launch',
+      );
+    }
     final missing = _missing(context.read<AppController>());
     setState(() => _busy = false);
     if (missing.isEmpty) {
@@ -593,23 +625,8 @@ class ContinueAdsPage extends StatefulWidget {
 }
 
 class _ContinueAdsPageState extends State<ContinueAdsPage> {
-  bool _loaded = false;
+  final bool _loaded = false;
   bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _show();
-  }
-
-  Future<void> _show() async {
-    final app = context.read<AppController>();
-    if (app.premium) return;
-    final shown = Platform.isIOS
-        ? await AdService.instance.showRewarded()
-        : await AdService.instance.showInterstitial();
-    if (mounted) setState(() => _loaded = shown);
-  }
 
   @override
   Widget build(BuildContext context) {

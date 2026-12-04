@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:provider/provider.dart';
-
 import '../features/account.dart';
 import '../features/apps.dart';
 import '../features/cleaning.dart';
@@ -14,84 +12,14 @@ import '../features/settings.dart';
 import '../features/storage.dart';
 import '../features/tools.dart';
 import 'ads.dart';
-import 'controller.dart';
+import 'analytics.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-class FeatureAdObserver extends NavigatorObserver {
-  static const _blocked = {
-    '/splash',
-    '/get_started',
-    '/updating_db',
-    '/intro',
-    '/premium_gate',
-    '/onboarding',
-    '/permissions',
-    '/permission_needed',
-    '/scanning',
-    '/ready',
-    '/continue_ads',
-    '/consent',
-    '/storage_gate',
-    '/apps_gate',
-    '/premium',
-    '/premium_resolve',
-    '/premium_features',
-    '/sign_in',
-    '/forgot_password',
-    '/redeem_subscription',
-    '/redeem_activation',
-  };
-
-  @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (route is! PageRoute) return;
-    final nav = navigator;
-    if (nav == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!nav.context.mounted) return;
-      final path = GoRouter.of(nav.context).state.uri.path;
-      if (!_wantsAd(path)) return;
-      final app = nav.context.read<AppController>();
-      if (app.premium) return;
-      AdService.instance.showInterstitial();
-    });
-  }
-
-  bool _wantsAd(String path) {
-    if (_blocked.contains(path) || path.startsWith('/settings')) return false;
-    const prefixes = [
-      '/quick_clean',
-      '/cleaning',
-      '/media_overview',
-      '/photo_grid',
-      '/apps_overview',
-      '/app_list',
-      '/tips',
-      '/system_info',
-      '/cloud_transfers',
-      '/auto_cleaning',
-      '/themes',
-      '/about',
-      '/licenses',
-      '/deep_clean',
-      '/browser_cleaner',
-      '/sleep_mode',
-      '/photo_optimizer',
-      '/video_optimizer',
-      '/feature',
-      '/battery_details',
-      '/scam_protection',
-    ];
-    return prefixes.any(path.startsWith);
-  }
-}
-
 GoRouter createRouter() {
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/splash',
-    observers: [FeatureAdObserver()],
     errorBuilder: (context, state) => NotFoundPage(path: state.uri.toString()),
     routes: [
       GoRoute(path: '/splash', builder: (context, state) => const SplashPage()),
@@ -219,6 +147,11 @@ GoRouter createRouter() {
       GoRoute(path: '/battery_details', builder: (context, state) => const BatteryDetailsPage()),
     ],
   );
+  AppAnalytics.instance.onNavigate = (from, to, entry, exit) {
+    AdService.instance.onNavigate(from: from, to: to, entry: entry, exit: exit);
+  };
+  AppAnalytics.instance.attach(router);
+  return router;
 }
 
 class NotFoundPage extends StatelessWidget {

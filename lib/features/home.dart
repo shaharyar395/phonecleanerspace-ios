@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../core/ads.dart';
+import '../core/analytics.dart';
 import '../core/controller.dart';
 import '../core/l10n.dart';
 import '../core/format.dart';
@@ -20,12 +21,17 @@ class MainShell extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: shell,
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const BottomBanner(),
+          NavigationBar(
         selectedIndex: shell.currentIndex,
         onDestinationSelected: (index) {
-          if (index != shell.currentIndex && !context.app.premium) {
-            AdService.instance.showInterstitial();
-          }
+          const names = ['home', 'tools', 'storage', 'account'];
+          AppAnalytics.instance
+            ..tap(label: names[index], contentType: 'bottom_tab')
+            ..entryMethod = 'bottom_nav';
           shell.goBranch(index, initialLocation: index == shell.currentIndex);
         },
         destinations: [
@@ -37,6 +43,8 @@ class MainShell extends StatelessWidget {
             label: trOf(context, 'storage'),
           ),
           NavigationDestination(icon: const Icon(Icons.person_outline), selectedIcon: const Icon(Icons.person), label: trOf(context, 'account')),
+        ],
+          ),
         ],
       ),
     );
@@ -166,13 +174,7 @@ class HomePage extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 12),
-              Center(
-                child: AdBanner(enabled: !app.premium && app.consented),
-              ),
-              if (PlatformBridge.instance.isIos) ...[
-                const SizedBox(height: 8),
-                AdNative(enabled: !app.premium && app.consented),
-              ],
+              const NativeCard(),
             ],
           ),
         ),
@@ -216,6 +218,9 @@ class HomePage extends StatelessWidget {
     };
     return AppCard(
       onTap: () {
+        AppAnalytics.instance
+          ..tap(label: label, contentType: 'card')
+          ..entryMethod = 'home_card';
         if (locked && !premium) {
           openPremiumRoute(context, feature, route);
         } else if (id == 'apps') {

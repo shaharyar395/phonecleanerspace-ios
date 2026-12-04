@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import '../data/scanner.dart';
 import 'ad_policy.dart';
 import 'ads.dart';
+import 'analytics.dart';
 import 'billing.dart';
 import 'format.dart';
 import 'models.dart';
@@ -144,6 +145,7 @@ class AppController extends ChangeNotifier {
     if (!premium && consented) {
       await AdService.instance.init();
     }
+    await AppAnalytics.instance.syncSubscription(premium: premium);
   }
 
   Future<void> refreshAll() async {
@@ -300,6 +302,11 @@ class AppController extends ChangeNotifier {
   }
 
   Future<ScanReport> runScan() async {
+    final trackScan = AppAnalytics.instance.screenName == 'quick_clean' ||
+        AppAnalytics.instance.screenName == 'scanning' ||
+        AppAnalytics.instance.activeFeature == 'quick_clean';
+    if (trackScan) AppAnalytics.instance.featureStep('scan_started');
+    try {
     scanning = true;
     FeaturePass.endScanPasses();
     notifyListeners();
@@ -332,6 +339,18 @@ class AppController extends ChangeNotifier {
     scanning = false;
     notifyListeners();
     return scan;
+    } catch (error) {
+      scanning = false;
+      notifyListeners();
+      final text = error.toString().toLowerCase();
+      await AppAnalytics.instance.appError(
+        category: 'storage_error',
+        code: text.contains('enospc') || text.contains('no space') ? 'err_no_space' : 'err_storage',
+        message: error.runtimeType.toString(),
+        trigger: 'start_scan',
+      );
+      rethrow;
+    }
   }
 
   Future<int> cleanCategories(Set<String> categories) async {
@@ -340,9 +359,16 @@ class AppController extends ChangeNotifier {
   }
 
   Future<int> cleanItems(List<JunkItem> items) async {
+    AppAnalytics.instance.featureStep('processing_started');
+    if (items.isEmpty) {
+      AppAnalytics.instance.featureComplete(processed: false);
+      return 0;
+    }
     busy = true;
     notifyListeners();
-    var freed = await scanner.deleteItems(items);
+    var freed = 0;
+    try {
+    freed = await scanner.deleteItems(items);
     if (items.any((item) => item.category == 'hidden_caches')) {
       final cleared = await platform.clearOwnCache();
       freed += asInt(cleared['freed']);
@@ -362,7 +388,21 @@ class AppController extends ChangeNotifier {
     await prefs.setString(PrefKeys.lastScan, jsonEncode(scan.toJson()));
     busy = false;
     notifyListeners();
+    AppAnalytics.instance.featureComplete(processed: true);
     return freed;
+    } catch (error) {
+      busy = false;
+      notifyListeners();
+      final text = error.toString().toLowerCase();
+      await AppAnalytics.instance.appError(
+        category: 'storage_error',
+        code: text.contains('enospc') || text.contains('no space') ? 'err_no_space' : 'err_storage',
+        message: error.runtimeType.toString(),
+        trigger: 'start_clean',
+        fatal: true,
+      );
+      rethrow;
+    }
   }
 
   Future<void> loadMedia() async {
@@ -424,7 +464,11 @@ class AppController extends ChangeNotifier {
   }
 
   Future<int> deleteMedia(List<String> ids) async {
-    if (ids.isEmpty) return 0;
+    if (ids.isEmpty) {
+      AppAnalytics.instance.featureComplete(processed: false);
+      return 0;
+    }
+    AppAnalytics.instance.featureStep('file_selected');
     final known = [...photos, ...videos, ...audios, ...others];
     final freedGuess = known
         .where((item) => ids.contains(item.id))
@@ -440,6 +484,7 @@ class AppController extends ChangeNotifier {
     }
     await loadMedia();
     await refreshAll();
+    AppAnalytics.instance.featureComplete(processed: true);
     return freed;
   }
 
@@ -448,6 +493,7 @@ class AppController extends ChangeNotifier {
     required bool replace,
     void Function(int done, int total)? onProgress,
   }) async {
+    if (ids.isNotEmpty) AppAnalytics.instance.featureStep('quality_chosen');
     busy = true;
     notifyListeners();
     var freed = 0;
@@ -490,6 +536,7 @@ class AppController extends ChangeNotifier {
     await loadMedia();
     busy = false;
     notifyListeners();
+    AppAnalytics.instance.featureComplete(processed: ids.isNotEmpty && optimized > 0);
     return result;
   }
 

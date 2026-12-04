@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:local_auth/local_auth.dart';
+
+import 'ads.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -62,6 +64,7 @@ class SecurityStore {
 
   static Future<bool> authenticateBiometric(String reason) async {
     try {
+      AdService.instance.suppressNextAppOpen();
       return await _auth.authenticate(localizedReason: reason);
     } catch (_) {
       return false;

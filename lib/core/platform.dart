@@ -74,6 +74,17 @@ class PlatformBridge {
 
   Future<Map<String, dynamic>> networkStatus() => invoke('networkStatus');
 
+  /// True when this build was installed from the App Store or TestFlight.
+  Future<bool> storeInstall() async {
+    if (!isIos) return false;
+    try {
+      final raw = await _channel.invokeMethod<Object?>('storeInstall');
+      return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<Map<String, dynamic>> installedPackages(List<String> packages) =>
       invoke('installedPackages', {'packages': packages});
 

@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/ads.dart';
 import '../core/billing.dart';
 import '../core/controller.dart';
 import '../core/format.dart';
@@ -31,6 +32,7 @@ class AccountPage extends StatelessWidget {
             Text('Total freed', style: TextStyle(color: palette.muted)),
             Text(formatBytes(app.totalFreed), style: TextStyle(color: palette.text, fontSize: 32, fontWeight: FontWeight.w800)),
             Text('Last clean ${formatDate(app.lastCleanAt)}', style: TextStyle(color: palette.muted)),
+            const NativeCard(),
             const SizedBox(height: 16),
             AppCard(
               onTap: app.signedIn ? null : () => context.push('/sign_in'),

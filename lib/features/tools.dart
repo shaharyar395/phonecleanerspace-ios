@@ -6,6 +6,9 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/ad_policy.dart';
+import '../core/ads.dart';
+import '../core/analytics.dart';
 import '../core/controller.dart';
 import '../core/l10n.dart';
 import '../core/format.dart';
@@ -86,6 +89,7 @@ class _ToolsPageState extends State<ToolsPage> {
               _tool(context, Icons.photo_size_select_large_outlined, 'Photo Optimizer', 'Recompress large photos', '/photo_optimizer', 'photo_optimizer'),
               _tool(context, Icons.video_settings_outlined, 'Video Optimizer', 'Transcode large videos toward 720p', '/video_optimizer', 'video_optimizer'),
             ]),
+            const NativeCard(),
             _header('Reduce load'),
             _group([
               _tool(context, Icons.memory_outlined, 'System Info', 'Device, storage, and network', '/system_info', null),
@@ -163,6 +167,7 @@ class _ToolsPageState extends State<ToolsPage> {
       subtitle,
       locked ? const ProPill() : Icon(Icons.chevron_right_rounded, color: palette.muted),
       () {
+        AppAnalytics.instance.tap(label: title, contentType: 'card');
         if (feature != null) {
           openPremiumRoute(context, feature, route);
         } else {
@@ -196,7 +201,10 @@ class _ToolsPageState extends State<ToolsPage> {
       name,
       ios ? 'Install status is not available on iOS' : (installed ? 'Installed' : 'Not installed'),
       Icon(Icons.open_in_new, color: AppPalette.of(context).muted),
-      () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+      () {
+        AdService.instance.suppressNextAppOpen();
+        launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      },
     );
   }
 }
@@ -224,6 +232,7 @@ class FocusCleanPage extends StatelessWidget {
           const SizedBox(height: 8),
           Text(feature.detail, style: TextStyle(color: AppPalette.of(context).muted, height: 1.35)),
           const SizedBox(height: 16),
+          if (featureId == 'deep_clean') const NativeCard(),
           const SectionLabel('FAQ'),
           const ExpansionTile(
             title: Text('What gets deleted?'),
@@ -282,17 +291,18 @@ class _SleepModePageState extends State<SleepModePage> {
     final ios = PlatformBridge.instance.isIos;
     final palette = AppPalette.of(context);
     if (ios) {
-      return const CleanerPage(
+      return CleanerPage(
         title: 'Sleep Mode',
         body: Padding(
-          padding: EdgeInsets.all(20),
+          padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+            children: const [
               PlatformNote('Sleep Mode is not available on iOS.'),
               Text(
                 'iOS does not let an app force-stop other apps or open their system settings for that action. This screen is here so the premium tool still has a place in the app.',
               ),
+              NativeCard(),
             ],
           ),
         ),
@@ -410,6 +420,7 @@ class _PhotoOptimizerPageState extends State<PhotoOptimizerPage> {
                     }
                   }),
                 ),
+                if (_ran) const NativeCard(),
                 if (items.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 24),
@@ -454,6 +465,7 @@ class _PhotoOptimizerPageState extends State<PhotoOptimizerPage> {
                 if (!context.mounted) return;
                 setState(() {
                   _ran = true;
+                  AdPolicy.optimizerDone = true;
                   _progress = 1;
                   _shownBefore = asInt(result['before']);
                   _shownAfter = asInt(result['after']);
@@ -539,6 +551,7 @@ class _VideoOptimizerPageState extends State<VideoOptimizerPage> {
                     }
                   }),
                 ),
+                if (_ran) const NativeCard(),
                 if (items.isEmpty)
                   const Padding(padding: EdgeInsets.only(top: 24), child: Text('No videos at 8 MB or more were found.'))
                 else
@@ -580,6 +593,7 @@ class _VideoOptimizerPageState extends State<VideoOptimizerPage> {
                 if (!context.mounted) return;
                 setState(() {
                   _ran = true;
+                  AdPolicy.optimizerDone = true;
                   _progress = 1;
                   _shownBefore = asInt(result['before']);
                   _shownAfter = asInt(result['after']);
@@ -639,8 +653,11 @@ class _CloudTransfersPageState extends State<CloudTransfersPage> {
               padding: const EdgeInsets.all(16),
               children: [
                 PlatformNote('Share sheet only. No cloud sign-in. Enabled providers: ${enabled.isEmpty ? 'none' : enabled}.'),
-                if (recent.isEmpty)
-                  const Padding(padding: EdgeInsets.only(top: 24), child: Text('No recent media to share.'))
+                if (recent.isEmpty) ...[
+                  const Padding(padding: EdgeInsets.only(top: 24), child: Text('No recent media to share.')),
+                  const NativeCard(),
+                  const BottomBanner(inline: true),
+                ]
                 else
                   for (final item in recent.take(40))
                     ListTile(
@@ -680,7 +697,9 @@ class _CloudTransfersPageState extends State<CloudTransfersPage> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not prepare a file to share.')));
       return;
     }
+    AdService.instance.suppressNextAppOpen();
     await SharePlus.instance.share(ShareParams(files: [XFile(path)], text: item.name));
+    await AdService.instance.showTrigger(AdTrigger.transfersDone);
     if (!context.mounted) return;
     if (app.cloud.deleteAfter) {
       final ok = await confirmSheet(
@@ -728,12 +747,14 @@ class _SystemInfoPageState extends State<SystemInfoPage> {
         padding: const EdgeInsets.all(16),
         children: [
           if (asString(info['note']).isNotEmpty) PlatformNote(asString(info['note'])),
-          for (final row in rows)
+          for (final row in rows) ...[
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(row.$1),
               subtitle: Text(row.$2.isEmpty ? 'Unavailable' : row.$2),
             ),
+            if (row.$1 == 'RAM') const NativeCard(),
+          ],
         ],
       ),
     );
@@ -758,11 +779,13 @@ class TipsPage extends StatelessWidget {
                   'Ordered by your tip priority.',
                   style: TextStyle(color: palette.muted),
                 ),
-                for (final tip in tips)
+                for (var index = 0; index < tips.length; index++) ...[
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
                     child: AppCard(
                       onTap: () {
+                        final tip = tips[index];
+                        AdPolicy.openedFromTip = true;
                         if (tip.premium && !context.read<AppController>().premium) {
                           final feature = tip.route.contains('sleep')
                               ? 'sleep_mode'
@@ -783,16 +806,18 @@ class TipsPage extends StatelessWidget {
                         children: [
                           Row(
                             children: [
-                              Expanded(child: Text(tip.title, style: const TextStyle(fontWeight: FontWeight.w800))),
-                              if (tip.premium) Icon(Icons.lock_outline, color: palette.premium, size: 18),
+                              Expanded(child: Text(tips[index].title, style: const TextStyle(fontWeight: FontWeight.w800))),
+                              if (tips[index].premium) Icon(Icons.lock_outline, color: palette.premium, size: 18),
                             ],
                           ),
                           const SizedBox(height: 4),
-                          Text(tip.body, style: TextStyle(color: palette.muted, height: 1.3)),
+                          Text(tips[index].body, style: TextStyle(color: palette.muted, height: 1.3)),
                         ],
                       ),
                     ),
                   ),
+                  if ((index + 1) % 3 == 0) const NativeCard(),
+                ],
               ],
             ),
     );

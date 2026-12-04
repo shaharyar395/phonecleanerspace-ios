@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/ad_policy.dart';
 import '../core/ads.dart';
+import '../core/analytics.dart';
 import '../core/controller.dart';
 import '../core/reward_gate.dart';
 import '../core/l10n.dart';
@@ -38,7 +39,14 @@ class SettingsPage extends StatelessWidget {
   }
 
   Widget _tile(BuildContext context, String title, String route) {
-    return ListTile(title: Text(title), trailing: const Icon(Icons.chevron_right), onTap: () => context.push(route));
+    return ListTile(
+      title: Text(title),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () {
+        AppAnalytics.instance.tap(label: title, contentType: 'button');
+        context.push(route);
+      },
+    );
   }
 }
 
@@ -227,6 +235,10 @@ class NotificationDetailPage extends StatelessWidget {
   }
 
   void _save(BuildContext context, ChannelPref channel) {
+    final previous = context.read<AppController>().notifications.channels[id]?.enabled;
+    if (previous != channel.enabled) {
+      AppAnalytics.instance.notificationSetting(id, channel.enabled);
+    }
     final prefs = context.read<AppController>().notifications.clone();
     prefs.channels[id] = channel.clone();
     context.read<AppController>().saveNotifications(prefs);

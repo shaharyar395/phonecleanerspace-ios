@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../core/ad_policy.dart';
+import '../core/ads.dart';
 import '../core/controller.dart';
 import '../core/format.dart';
 import '../core/models.dart';
@@ -113,6 +115,7 @@ class _QuickCleanPageState extends State<QuickCleanPage> {
                 : 'Android deletes files the storage APIs allow. Some folders stay locked without All files access.',
             style: TextStyle(color: palette.muted, height: 1.3),
           ),
+          const NativeCard(),
         ],
       ),
       bottom: CapsButton(
@@ -354,13 +357,14 @@ class CleaningResultsPage extends StatelessWidget {
           const SizedBox(height: 12),
           if (groups.isEmpty)
             const Text('No files were deleted in this pass.')
-          else
+            else
             for (final entry in groups.entries)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(categoryById(entry.key).label),
                 trailing: Text(formatBytes(entry.value)),
               ),
+          const NativeCard(),
         ],
       ),
       bottom: CapsButton(label: 'SEE SPACE CLEANED', onPressed: () => context.go('/space_cleaned')),
@@ -395,10 +399,12 @@ class SpaceCleanedPage extends StatelessWidget {
                 'Lifetime freed ${formatBytes(app.totalFreed)}',
                 style: TextStyle(color: palette.muted),
               ),
+              const NativeCard(),
               const Spacer(),
               CapsButton(
                 label: 'DONE',
                 onPressed: () {
+                  AdService.instance.showTrigger(AdTrigger.spaceCleaned);
                   if (!app.consented) {
                     context.go('/continue_ads');
                   } else {

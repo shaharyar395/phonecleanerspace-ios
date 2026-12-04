@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
 import 'core/ad_policy.dart';
+import 'core/analytics.dart';
 import 'core/ads.dart';
 import 'core/controller.dart';
 import 'core/models.dart';
@@ -37,11 +38,14 @@ class _CleanerAppState extends State<CleanerApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) AdPolicy.noteBackground();
+    if (state == AppLifecycleState.paused) {
+      AdPolicy.noteBackground();
+      AppAnalytics.instance.noteBackground();
+    }
     if (state == AppLifecycleState.resumed && widget.controller.onboarded) {
       widget.controller.refreshAll();
       if (!widget.controller.premium && widget.controller.consented) {
-        AdService.instance.showAppOpen();
+        AdService.instance.showResumeAppOpen();
       }
     }
   }

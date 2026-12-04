@@ -1,47 +1,169 @@
 import 'dart:async';
 
+import 'package:firebase_remote_config/firebase_remote_config.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Every ad rule of the monetization spec — same numbers as Android `AdPolicy.kt`.
-///
-///  - Premium / Premium Plus → no ads of any kind.
-///  - Full-screen gap (interstitial + app open share ONE clock): 45 s.
-///  - Feature tap / tab interstitial cooldown: 30 s.
-///  - Interstitials: 8 per session, 30 per day.
-///  - After a rewarded ad: no interstitial / app open for 90 s.
-///  - App open: resume after ≥ 5 min in background, resume cooldown 20 min, 6 per day.
-///  - First session: banner + native + rewarded only — no interstitial, no app open.
+/// Ad rules shared with the Android Phone Cleaner+ app.
+/// Numbers come from Firebase Remote Config. The defaults below apply until a fetch activates.
 class AdPolicy {
   AdPolicy._();
 
-  static const fullscreenGap = Duration(seconds: 45);
-  static const featureClickCooldown = Duration(seconds: 30);
-  static const rewardedGap = Duration(seconds: 90);
-  static const interstitialsPerSession = 8;
-  static const interstitialsPerDay = 30;
-  static const appOpenBackgroundMin = Duration(minutes: 5);
-  static const appOpenResumeCooldown = Duration(minutes: 20);
-  static const appOpenPerDay = 6;
-  static const nativeRefresh = Duration(seconds: 60);
+  static const enabledAds = 'enabled_ads';
+  static const enabledInterstitialAds = 'enabled_interstitial_ads';
+  static const enabledSmallBannerAds = 'enabled_small_banner_ads';
+  static const enabledBigBannerAds = 'enabled_big_banner_ads';
+  static const enabledNativeAds = 'enabled_native_ads';
+  static const interstitialCooldownSec = 'enabled_cooldown_interstitial_ads';
+  static const rewardedGapSec = 'ads_rewarded_gap_sec';
+  static const refreshSec = 'ads_native_banner_refresh_sec';
+  static const tier2AfterDays = 'ads_tier2_after_days';
+  static const tier3Enabled = 'ads_tier3_enabled';
+  static const featureClickCooldownSec = 'ads_feature_click_cooldown_sec';
+  static const i09Every = 'ads_i09_every_nth';
+  static const i10Every = 'ads_i10_every_nth';
+  static const minActions = 'ads_min_actions_between_interstitials';
+  static const interstitialsPerSessionKey = 'ads_interstitial_per_session';
+  static const interstitialsPerDayKey = 'ads_interstitial_per_day';
+  static const appOpenSplashWaitMs = 'ads_app_open_splash_wait_ms';
+  static const appOpenBackgroundMinKey = 'ads_app_open_background_min';
+  static const appOpenResumeCooldownMin = 'ads_app_open_resume_cooldown_min';
+  static const appOpenPerDayKey = 'ads_app_open_per_day';
+
+  static const defaults = <String, Object>{
+    enabledAds: true,
+    enabledInterstitialAds: true,
+    enabledSmallBannerAds: true,
+    enabledBigBannerAds: true,
+    enabledNativeAds: false,
+    interstitialCooldownSec: 10,
+    rewardedGapSec: 90,
+    refreshSec: 60,
+    tier2AfterDays: 7,
+    tier3Enabled: false,
+    featureClickCooldownSec: 30,
+    i09Every: 2,
+    i10Every: 3,
+    minActions: 2,
+    interstitialsPerSessionKey: 8,
+    interstitialsPerDayKey: 30,
+    appOpenSplashWaitMs: 2500,
+    appOpenBackgroundMinKey: 5,
+    appOpenResumeCooldownMin: 20,
+    appOpenPerDayKey: 6,
+    'reward_cap_qc_hidden_caches': 5,
+    'reward_cap_qc_browser_data': 5,
+    'reward_cap_deep_clean': 5,
+    'reward_cap_browser_cleaner': 3,
+    'reward_cap_auto_cleaning': 0,
+    'reward_cap_photo_optimizer': 3,
+    'reward_cap_video_optimizer': 3,
+    'reward_cap_sleep_mode': 5,
+    'reward_cap_apps_deep_clean': 5,
+    'reward_cap_apps_force_stop': 5,
+    'reward_cap_theme_purple': 0,
+  };
+
+  /// Bumps when Remote Config activates so open screens re-read the flags.
+  static final generation = ValueNotifier<int>(0);
 
   static SharedPreferences? _prefs;
-  static bool premium = false;
+  static FirebaseRemoteConfig? _remote;
+  static bool _premium = false;
+  static bool get premium => _premium;
+  static set premium(bool value) {
+    _premium = value;
+    generation.value++;
+  }
+
   static bool fullscreenShowing = false;
   static int sessionNumber = 1;
-  static DateTime? _lastFullscreen;
+  static bool optimizerDone = false;
+  static bool openedFromTip = false;
+  static DateTime? _wallClosedAt;
   static DateTime? _lastFeatureClick;
   static DateTime? _lastRewarded;
   static DateTime? _lastAppOpen;
   static DateTime? _backgroundAt;
   static int _interstitialsThisSession = 0;
+  static int _actionsSinceInterstitial = 0;
+  static final Map<String, int> _nth = {};
 
   static Future<void> init() async {
     if (_prefs != null) return;
     final p = await SharedPreferences.getInstance();
     _prefs = p;
+    if (!p.containsKey('ad_install_at')) {
+      await p.setInt('ad_install_at', DateTime.now().millisecondsSinceEpoch);
+    }
     sessionNumber = (p.getInt('ad_sessions') ?? 0) + 1;
     await p.setInt('ad_sessions', sessionNumber);
+    try {
+      final remote = FirebaseRemoteConfig.instance;
+      await remote.setConfigSettings(RemoteConfigSettings(
+        fetchTimeout: const Duration(seconds: 10),
+        minimumFetchInterval: const Duration(seconds: 60),
+      ));
+      await remote.setDefaults(defaults);
+      _remote = remote;
+      unawaited(remote.fetchAndActivate().then((_) {
+        generation.value++;
+      }).catchError((_) {}));
+      remote.onConfigUpdated.listen((_) async {
+        try {
+          await remote.activate();
+        } catch (_) {}
+        generation.value++;
+      });
+    } catch (_) {}
   }
+
+  static bool flag(String key) {
+    final fallback = defaults[key] == true;
+    final remote = _remote;
+    if (remote == null) return fallback;
+    try {
+      return remote.getBool(key);
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  static int number(String key) {
+    final fallback = defaults[key];
+    final base = fallback is int ? fallback : 0;
+    final remote = _remote;
+    if (remote == null) return base;
+    try {
+      return remote.getInt(key);
+    } catch (_) {
+      return base;
+    }
+  }
+
+  static bool get adsOn => flag(enabledAds);
+  static bool get interstitialsOn => adsOn && flag(enabledInterstitialAds);
+  static bool get nativeOn => adsOn && flag(enabledNativeAds);
+
+  static bool bannerAllowed(int heightPoints) =>
+      adsOn && (heightPoints >= 200 ? flag(enabledBigBannerAds) : flag(enabledSmallBannerAds));
+
+  static Duration get refreshInterval => Duration(seconds: number(refreshSec).clamp(1, 86400));
+
+  static int rewardCap(PassFeature feature) => number('reward_cap_${feature.id}');
+
+  static int get _daysSinceInstall {
+    final at = _prefs?.getInt('ad_install_at') ?? DateTime.now().millisecondsSinceEpoch;
+    return DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(at)).inDays;
+  }
+
+  static bool tierOn(int tier) {
+    if (tier <= 1) return true;
+    if (tier == 2) return _daysSinceInstall >= number(tier2AfterDays);
+    return flag(tier3Enabled);
+  }
+
+  static void noteAction() => _actionsSinceInterstitial++;
 
   static bool get isFirstSession => sessionNumber <= 1;
 
@@ -67,47 +189,112 @@ class AdPolicy {
   static bool _elapsed(DateTime? at, Duration gap) =>
       at == null || DateTime.now().difference(at) >= gap;
 
-  static bool get rewardedGapOk => _elapsed(_lastRewarded, rewardedGap);
+  static bool get rewardedGapOk => _elapsed(_lastRewarded, Duration(seconds: number(rewardedGapSec)));
 
-  /// Interstitial on a feature tap / tab switch / screen open.
-  static bool interstitialAllowed() {
-    if (premium || fullscreenShowing || isFirstSession) return false;
-    if (!rewardedGapOk) return false;
-    if (!_elapsed(_lastFullscreen, fullscreenGap)) return false;
-    if (!_elapsed(_lastFeatureClick, featureClickCooldown)) return false;
-    if (_interstitialsThisSession >= interstitialsPerSession) return false;
-    if (_dayCount('inter') >= interstitialsPerDay) return false;
+  static bool get _wallOk => _elapsed(_wallClosedAt, Duration(seconds: number(interstitialCooldownSec)));
+
+  static bool get _featureClickOk =>
+      _elapsed(_lastFeatureClick, Duration(seconds: number(featureClickCooldownSec)));
+
+  static bool _capsOk() {
+    if (_interstitialsThisSession >= number(interstitialsPerSessionKey)) return false;
+    if (_dayCount('inter') >= number(interstitialsPerDayKey)) return false;
     return true;
   }
 
-  static void noteInterstitialShown() {
-    final now = DateTime.now();
-    _lastFullscreen = now;
-    _lastFeatureClick = now;
+  /// Home or tab feature open. Does not use the 2-action rule.
+  static bool featureClickAllowed() {
+    if (!interstitialsOn || premium || fullscreenShowing || isFirstSession) return false;
+    if (!_wallOk || !rewardedGapOk || !_featureClickOk) return false;
+    return _capsOk();
+  }
+
+  /// I-01 … I-10. [ignoreFeatureCooldown] lets a return ad follow the ad that played on the way in.
+  static bool triggerAllowed(AdTrigger trigger, {bool ignoreFeatureCooldown = false}) {
+    if (!interstitialsOn || premium || fullscreenShowing || isFirstSession) return false;
+    if (!tierOn(trigger.tier) || !_wallOk || !rewardedGapOk) return false;
+    if (trigger == AdTrigger.backHome) {
+      if (!ignoreFeatureCooldown && !_featureClickOk) return false;
+    } else if (_actionsSinceInterstitial < number(minActions)) {
+      return false;
+    }
+    return _capsOk();
+  }
+
+  static bool takeNth(AdTrigger trigger) {
+    final key = trigger.nthKey;
+    if (key == null) return true;
+    final every = number(key).clamp(1, 100);
+    final next = (_nth[trigger.name] ?? 0) + 1;
+    if (next % every != 0) {
+      _nth[trigger.name] = next;
+      return false;
+    }
+    return true;
+  }
+
+  static void commitNth(AdTrigger trigger) {
+    final key = trigger.nthKey;
+    if (key == null) return;
+    _nth[trigger.name] = (_nth[trigger.name] ?? 0) + 1;
+  }
+
+  static void noteInterstitialShown({bool featureClick = false}) {
+    if (featureClick) _lastFeatureClick = DateTime.now();
     _interstitialsThisSession++;
+    _actionsSinceInterstitial = 0;
     _bumpDay('inter');
   }
+
+  /// The shared full-screen clock starts when the interstitial closes.
+  static void noteInterstitialClosed() => _wallClosedAt = DateTime.now();
 
   static void noteRewardedShown() => _lastRewarded = DateTime.now();
 
   static void noteBackground() => _backgroundAt = DateTime.now();
 
-  static bool appOpenAllowed() {
-    if (premium || fullscreenShowing || isFirstSession) return false;
-    if (!_elapsed(_lastFullscreen, fullscreenGap) || !rewardedGapOk) return false;
-    if (_dayCount('appopen') >= appOpenPerDay) return false;
+  static bool appOpenCommon() {
+    if (!adsOn || premium || fullscreenShowing || isFirstSession) return false;
+    if (!_wallOk || !rewardedGapOk) return false;
+    if (_dayCount('appopen') >= number(appOpenPerDayKey)) return false;
+    return true;
+  }
+
+  static bool appOpenResumeAllowed() {
+    if (!appOpenCommon()) return false;
     final bg = _backgroundAt;
-    if (bg == null || DateTime.now().difference(bg) < appOpenBackgroundMin) return false;
-    if (!_elapsed(_lastAppOpen, appOpenResumeCooldown)) return false;
+    if (bg == null) return false;
+    if (DateTime.now().difference(bg) < Duration(minutes: number(appOpenBackgroundMinKey))) return false;
+    if (!_elapsed(_lastAppOpen, Duration(minutes: number(appOpenResumeCooldownMin)))) return false;
     return true;
   }
 
   static void noteAppOpenShown() {
-    final now = DateTime.now();
-    _lastFullscreen = now;
-    _lastAppOpen = now;
+    _lastAppOpen = DateTime.now();
     _bumpDay('appopen');
   }
+
+  static void noteAppOpenClosed() => _wallClosedAt = DateTime.now();
+}
+
+enum AdTrigger {
+  spaceCleaned('space_cleaned', 1, 'quick_clean'),
+  tipsReturn('tips_return', 1, 'tips'),
+  mediaDeleted('media_deleted', 1, 'media'),
+  appAction('app_action_result', 1, 'apps'),
+  sleepResult('sleep_result', 1, 'sleep_mode'),
+  optimizerDone('optimizer_done', 1, 'optimizer'),
+  transfersDone('transfers_done', 1, 'cloud_transfers'),
+  backHome('back_to_home', 1, 'general_navigation'),
+  backOther('back_to_other', 2, 'general_navigation', AdPolicy.i09Every),
+  exitSettings('exit_settings', 2, 'settings', AdPolicy.i10Every);
+
+  const AdTrigger(this.placement, this.tier, this.feature, [this.nthKey]);
+
+  final String placement;
+  final int tier;
+  final String feature;
+  final String? nthKey;
 }
 
 enum RewardKind { thisScan, runs, duration, units }
@@ -127,7 +314,11 @@ enum PassFeature {
       'optimize 10 photos (Low or Medium quality)'),
   videoOptimizer('video_optimizer', 'Video Optimizer', RewardKind.units, 1, 3,
       'optimize 1 video (Low or Medium quality)'),
-  sleepMode('sleep_mode', 'Sleep Mode', RewardKind.runs, 1, 5, 'open Sleep Mode once'),
+  sleepMode('sleep_mode', 'Sleep Mode', RewardKind.runs, 1, 5, 'run Sleep Mode once'),
+  appsDeepClean('apps_deep_clean', 'Deep Clean selected apps', RewardKind.runs, 1, 5,
+      'Deep Clean the selected apps once'),
+  appsForceStop('apps_force_stop', 'Force stop', RewardKind.runs, 1, 5,
+      'force stop the selected apps once'),
   themePurple('theme_purple', 'Purple theme', RewardKind.duration, 24 * 3600000, 0,
       'use the Purple accent for 24 hours');
 
@@ -181,7 +372,10 @@ class FeaturePass {
     return p.getString('pass_${f.id}_ads_day') == _today() ? (p.getInt('pass_${f.id}_ads') ?? 0) : 0;
   }
 
-  static bool canWatch(PassFeature f) => f.cap <= 0 || adsWatchedToday(f) < f.cap;
+  static bool canWatch(PassFeature f) {
+    final cap = AdPolicy.rewardCap(f);
+    return cap <= 0 || adsWatchedToday(f) < cap;
+  }
 
   static bool get courtesyAvailable => _prefs?.getString('pass_courtesy_day') != _today();
 

@@ -24,6 +24,17 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.147793228218-p59abfjk3seq9ofcp2v5k2jbp12kee64</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
@@ -55,6 +66,8 @@
 	<string>Phone Cleaner+ saves optimized photos and videos back to your library.</string>
 	<key>NSUserTrackingUsageDescription</key>
 	<string>Allow tracking to show more relevant ads. Premium removes ads.</string>
+	<key>FirebaseAutomaticScreenReportingEnabled</key>
+	<false/>
 	<key>GADApplicationIdentifier</key>
 	<string>ca-app-pub-9297250663056879~7197467650</string>
 	<key>SKAdNetworkItems</key>

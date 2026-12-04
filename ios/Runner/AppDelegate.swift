@@ -116,6 +116,10 @@ final class CleanerPlatform: NSObject {
       result(["ok": true])
     case "networkStatus":
       result(networkStatus())
+    case "storeInstall":
+      let url = Bundle.main.appStoreReceiptURL
+      let installed = url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+      result(installed)
     case "installedPackages":
       result(["installed": [:], "note": "iOS cannot detect other installed apps."])
     case "requestTracking":

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'core/adjust_tracker.dart';
+import 'core/analytics.dart';
 import 'core/controller.dart';
 
 Future<void> main() async {
@@ -13,6 +14,7 @@ Future<void> main() async {
     await Firebase.initializeApp();
   } catch (_) {}
   AdjustTracker.init();
+  await AppAnalytics.instance.init();
   final controller = AppController();
   await controller.bootstrap();
   runApp(CleanerApp(controller: controller));

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'adjust_tracker.dart';
+import 'ads.dart';
+import 'analytics.dart';
 import 'package:in_app_purchase_storekit/in_app_purchase_storekit.dart';
 
 /// StoreKit subscriptions (via in_app_purchase). Mirrors Android BillingManager:
@@ -53,6 +55,7 @@ class BillingService {
 
   /// Starts a purchase. Returns null on success, or an error message.
   Future<String?> buy(String productId) async {
+    AdService.instance.suppressNextAppOpen();
     await init();
     final product = products[productId];
     if (product == null) {
@@ -61,26 +64,50 @@ class BillingService {
         onEntitled?.call(planFor(productId));
         return null;
       }
+      await AppAnalytics.instance.billingFailed('plan_unavailable', 'plan_unavailable');
+      AppAnalytics.instance.purchaseResult(status: 'failed', productId: productId, errorCode: 'billing_unavailable');
       return 'The App Store is not available right now. Try again later.';
     }
+    final offer = AppAnalytics.instance.offerForProduct(product);
+    AppAnalytics.instance.beginCheckout(
+      productId: productId,
+      value: product.rawPrice,
+      currency: product.currencyCode,
+      offerType: offer,
+      trialDays: AppAnalytics.instance.trialDays(product),
+    );
     _pending = Completer<String?>();
     try {
       await _iap.buyNonConsumable(purchaseParam: PurchaseParam(productDetails: product));
     } catch (e) {
       _pending = null;
+      await AppAnalytics.instance.billingFailed('billing_unavailable', e.runtimeType.toString());
+      AppAnalytics.instance.purchaseResult(status: 'failed', productId: productId, errorCode: 'billing_unavailable');
       return 'Purchase could not start. Try again.';
     }
-    return _pending!.future.timeout(const Duration(minutes: 5), onTimeout: () => 'Purchase timed out.');
+    return _pending!.future.timeout(const Duration(minutes: 5), onTimeout: () {
+      AppAnalytics.instance.purchaseResult(status: 'failed', productId: productId, errorCode: 'billing_unavailable');
+      AppAnalytics.instance.billingFailed('err_timeout', 'timeout');
+      return 'Purchase timed out.';
+    });
   }
 
   Future<void> restore() async {
-    await init();
-    if (!available) return;
-    await _iap.restorePurchases();
+    try {
+      await init();
+      if (!available) {
+        await AppAnalytics.instance.billingFailed('billing_unavailable', 'billing_unavailable');
+        return;
+      }
+      await _iap.restorePurchases();
+    } catch (e) {
+      await AppAnalytics.instance.billingFailed('billing_unavailable', e.runtimeType.toString());
+    }
   }
 
   /// Apple's offer-code redemption sheet (iOS 14+).
   Future<void> presentRedeemSheet() async {
+    AdService.instance.suppressNextAppOpen();
     try {
       await _iap
           .getPlatformAddition<InAppPurchaseStoreKitPlatformAddition>()
@@ -93,20 +120,43 @@ class BillingService {
       switch (p.status) {
         case PurchaseStatus.purchased:
           AdjustTracker.trialStarted();
+          AppAnalytics.instance.purchaseResult(
+            status: 'purchased',
+            productId: p.productID,
+            transactionId: p.purchaseID,
+          );
           onEntitled?.call(planFor(p.productID));
           _complete(null);
         case PurchaseStatus.restored:
+          AppAnalytics.instance.purchaseResult(status: 'restored', productId: p.productID, transactionId: p.purchaseID);
           onEntitled?.call(planFor(p.productID));
           _complete(null);
         case PurchaseStatus.error:
+          final code = _billingCode(p.error?.message);
+          AppAnalytics.instance.purchaseResult(
+            status: code == 'user_cancelled' ? 'cancelled' : 'failed',
+            productId: p.productID,
+            errorCode: code,
+          );
+          if (code != 'user_cancelled') {
+            AppAnalytics.instance.billingFailed(code, p.error?.message ?? 'purchase_failed');
+          }
           _complete(p.error?.message ?? 'Purchase failed.');
         case PurchaseStatus.canceled:
+          AppAnalytics.instance.purchaseResult(status: 'cancelled', productId: p.productID, errorCode: 'user_cancelled');
           _complete('Purchase cancelled.');
         case PurchaseStatus.pending:
           break;
       }
       if (p.pendingCompletePurchase) _iap.completePurchase(p);
     }
+  }
+
+  String _billingCode(String? message) {
+    final text = (message ?? '').toLowerCase();
+    if (text.contains('cancel')) return 'user_cancelled';
+    if (text.contains('already')) return 'item_already_owned';
+    return 'billing_unavailable';
   }
 
   void _complete(String? error) {

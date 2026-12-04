@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/ads.dart';
 import '../core/controller.dart';
 import '../core/format.dart';
 import '../core/security.dart';
@@ -761,6 +762,7 @@ class _PhotoVaultPageState extends State<PhotoVaultPage> {
     if (!mounted) return;
     if (action == 'restore') {
       // Share sheet → "Save Image / Save Video" puts it back in Photos.
+      AdService.instance.suppressNextAppOpen();
       await SharePlus.instance.share(ShareParams(files: [XFile(f.path)]));
     } else if (action == 'delete') {
       final sure = await confirmSheet(context,

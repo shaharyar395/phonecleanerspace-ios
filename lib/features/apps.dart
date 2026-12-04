@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../core/ad_policy.dart';
 import '../core/ads.dart';
 import '../core/controller.dart';
 import '../core/format.dart';
@@ -30,10 +31,7 @@ class _AppsGatePageState extends State<AppsGatePage> {
   Future<void> _run() async {
     final app = context.read<AppController>();
     if (!app.premium && app.consented) {
-      final shown = PlatformBridge.instance.isIos
-          ? await AdService.instance.showRewardedInterstitial()
-          : await AdService.instance.showInterstitial();
-      if (mounted) setState(() => _shown = shown);
+      if (mounted) setState(() => _shown = false);
     }
   }
 
@@ -193,6 +191,7 @@ class AppListPage extends StatelessWidget {
         'drainers' => 'Battery drainers',
         _ => 'App manager',
       },
+      bottom: const BottomBanner(own: true),
       body: items.isEmpty
           ? const EmptyPanel(
               title: 'No apps in this list',
@@ -210,11 +209,13 @@ class AppListPage extends StatelessWidget {
                   trailing: kind == 'all' && PlatformBridge.instance.isAndroid
                       ? PopupMenuButton<String>(
                           onSelected: (value) {
+                            AdService.instance.suppressNextAppOpen();
                             if (value == 'info') {
                               PlatformBridge.instance.openAppSettings(item.packageName);
                             } else {
                               PlatformBridge.instance.uninstallApp(item.packageName);
                             }
+                            AdService.instance.showTrigger(AdTrigger.appAction);
                           },
                           itemBuilder: (context) => const [
                             PopupMenuItem(value: 'info', child: Text('APP INFO')),

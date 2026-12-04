@@ -31,6 +31,8 @@ dependencies:
   in_app_purchase_storekit: ^0.4.4
   local_auth: ^2.3.0
   adjust_sdk: ^5.8.1
+  firebase_analytics: ^12.6.1
+  firebase_remote_config: ^6.1.4
 
 dev_dependencies:
   flutter_test:

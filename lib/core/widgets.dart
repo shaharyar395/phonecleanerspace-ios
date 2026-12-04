@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
+import 'ads.dart';
+import 'analytics.dart';
 import 'format.dart';
 import 'theme.dart';
 
@@ -37,7 +40,13 @@ class CleanerPage extends StatelessWidget {
                     borderRadius: BorderRadius.circular(15),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(15),
-                      onTap: () => Navigator.of(context).maybePop(),
+                      onTap: () {
+                        AppAnalytics.instance
+                          ..markExit('back_pressed')
+                          ..entryMethod = 'back_button'
+                          ..tap(label: 'back', contentType: 'button');
+                        Navigator.of(context).maybePop();
+                      },
                       child: SizedBox(
                         width: 46,
                         height: 46,
@@ -57,12 +66,25 @@ class CleanerPage extends StatelessWidget {
         actions: actions,
       ),
       body: body,
-      bottomNavigationBar: bottom == null
-          ? null
-          : SafeArea(
-              minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: bottom!,
-            ),
+      bottomNavigationBar: _pageBottom(context, bottom),
+    );
+  }
+
+  Widget? _pageBottom(BuildContext context, Widget? bottom) {
+    final path = GoRouterState.of(context).uri.path;
+    const pages = {'/cleaning_results', '/media_overview', '/tips', '/system_info', '/about'};
+    final show = pages.contains(path) || path == '/settings' || path.startsWith('/settings/');
+    if (!show && bottom == null) return null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (show) const BottomBanner(),
+        if (bottom != null)
+          SafeArea(
+            minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: bottom,
+          ),
+      ],
     );
   }
 }
@@ -89,6 +111,10 @@ class CapsButton extends StatelessWidget {
     // One accent: premium buttons use the same blue as every other primary button.
     final background = palette.cta;
     final foreground = palette.ctaText;
+    void fire() {
+      AppAnalytics.instance.tap(label: label, contentType: 'button');
+      onPressed?.call();
+    }
     final text = Text(
       label.toUpperCase(),
       style: const TextStyle(
@@ -99,7 +125,7 @@ class CapsButton extends StatelessWidget {
         width: double.infinity,
         height: 58,
         child: OutlinedButton(
-          onPressed: busy ? null : onPressed,
+          onPressed: busy ? null : fire,
           style: OutlinedButton.styleFrom(
             foregroundColor: palette.text,
             backgroundColor: palette.iconBlock,
@@ -120,7 +146,7 @@ class CapsButton extends StatelessWidget {
       width: double.infinity,
       height: 58,
       child: FilledButton(
-        onPressed: busy ? null : onPressed,
+        onPressed: busy ? null : fire,
         style: FilledButton.styleFrom(
           backgroundColor: background,
           foregroundColor: foreground,
@@ -487,7 +513,12 @@ class SwitchRow extends StatelessWidget {
           : Text(subtitle!, style: TextStyle(color: palette.muted, height: 1.3)),
       value: value,
       activeThumbColor: palette.cta,
-      onChanged: onChanged,
+      onChanged: onChanged == null
+          ? null
+          : (value) {
+              AppAnalytics.instance.tap(label: title, contentType: 'toggle', selection: value ? 'on' : 'off');
+              onChanged!(value);
+            },
     );
   }
 }

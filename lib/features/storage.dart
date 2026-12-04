@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../core/ad_policy.dart';
 import '../core/ads.dart';
 import '../core/controller.dart';
 import '../core/format.dart';
@@ -65,22 +66,19 @@ class StoragePage extends StatelessWidget {
                     }
                   },
                 ),
+              const NativeCard(),
               if (app.analysis.findUnwantedPhotos) ...[
                 const SectionLabel('Photo analysis'),
                 const PlatformNote('Similar, quality, screenshots, and age are calculated on this device.'),
-                for (final kind in const ['similar', 'bad', 'sensitive', 'old', 'optimizable'])
+                for (final kind in const ['similar', 'bad', 'sensitive', 'old', 'optimizable']) ...[
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(_analysisLabel(kind)),
                     trailing: Text('${app.mediaForKind(kind).length}'),
                     onTap: () => context.push('/storage_gate/$kind'),
                   ),
-              ],
-              if (PlatformBridge.instance.isIos) ...[
-                const SizedBox(height: 12),
-                Center(
-                  child: AdBanner(enabled: !app.premium && app.consented, slot: 2),
-                ),
+                  if (kind == 'optimizable') const NativeCard(),
+                ],
               ],
             ],
           ),
@@ -148,21 +146,7 @@ class StorageGatePage extends StatefulWidget {
 }
 
 class _StorageGatePageState extends State<StorageGatePage> {
-  bool _shown = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final app = context.read<AppController>();
-    if (!app.premium && app.consented) {
-      final shown = await AdService.instance.showInterstitial();
-      if (mounted) setState(() => _shown = shown);
-    }
-  }
+  final bool _shown = false;
 
   @override
   Widget build(BuildContext context) {
@@ -315,6 +299,7 @@ class _PhotoGridPageState extends State<PhotoGridPage> {
                 );
                 if (!ok || !context.mounted) return;
                 await context.read<AppController>().deleteMedia(_selected.toList());
+                await AdService.instance.showTrigger(AdTrigger.mediaDeleted);
                 if (mounted) setState(_selected.clear);
               },
       ),
